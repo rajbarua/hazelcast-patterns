@@ -13,10 +13,16 @@ final class ProductJoinState implements Serializable {
         String productId();
     }
 
-    record OrderArrived(String productId, String orderId) implements Event {
+    record OrderArrived(String productId, String orderId, long submittedAtMillis) implements Event {
+        OrderArrived(String productId, String orderId) {
+            this(productId, orderId, System.currentTimeMillis());
+        }
     }
 
-    record ProductArrived(String productId, String productName) implements Event {
+    record ProductArrived(String productId, String productName, long updatedAtMillis) implements Event {
+        ProductArrived(String productId, String productName) {
+            this(productId, productName, System.currentTimeMillis());
+        }
     }
 
     private final Set<String> waitingOrders = new LinkedHashSet<>();

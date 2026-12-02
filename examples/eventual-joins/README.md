@@ -1,6 +1,6 @@
 # Eventual joins
 
-When data comes from independently updated sources, an event can arrive before the data needed to process it is available. This example compares two ways to handle that gap. A bounded async lookup retries against the current reference data. A stateful stream join matches events from both sources by key and completes once both have arrived, in either order.
+When data comes from independently updated sources, an event can arrive before the data needed to process it is available. This example compares two ways to handle that gap. A bounded async lookup retries against the current reference data. A stateful stream join matches events from both sources by key and completes when both sides arrive in either order while the key’s state is retained.
 
 The walkthrough enriches orders with product names. Both jobs process the same orders, including one whose product appears after the lookup has exhausted its retries.
 
@@ -14,7 +14,7 @@ From this directory, run the walkthrough.
 mvn compile exec:exec
 ```
 
-The `orders` IMap maps order IDs to product IDs. The `products` IMap maps product IDs to names. The walkthrough inserts the notebook after the first lookup and the fountain pen after lookup retries have run out. The attempt count for the notebook can vary. Follow the sequence of writes in [EventualJoins.java](src/main/java/com/hz/patterns/eventualjoins/EventualJoins.java).
+The `orders` IMap holds order submissions keyed by order ID. Each submission names its product and carries its submission time. The `products` IMap holds product updates keyed by product ID, each with a name and an update time. The walkthrough inserts the notebook after the first lookup and the fountain pen after lookup retries have run out. The attempt count for the notebook can vary. Follow the sequence of writes in [EventualJoins.java](src/main/java/com/hz/patterns/eventualjoins/EventualJoins.java).
 
 ```text
 Lookup order-1: JOINED Notebook after 2 attempts
@@ -76,7 +76,9 @@ flowchart TB
 
 Both output maps store a `JoinResult` by order ID. The streaming job reports zero lookup attempts because its product data comes from journal events. It reads retained and live adds and updates. Use a fresh ID for each order. The latest product name seen by the job applies to subsequent enrichments. Previously emitted results keep their name, and product removals are outside this example.
 
-For this walkthrough, an unmatched order stays in memory until its product event arrives or the job stops. The job emits only completed joins, so a missing product can leave an order with no output and the wait has no time limit.
+The stream join reads the producer’s submission and update timestamps from the journal values, including on replay. Both sources allow 30 seconds of out-of-order arrival. Their merged watermark tracks event-time progress across the active inputs. When it passes a product key’s latest event timestamp by more than ten minutes, Jet evicts that key’s waiting orders and cached product name together. Orders for an active product can keep the key alive. An expired order produces no result, and a later order needs a fresh product event if the cached name has expired. The product remains available in the IMap for the lookup job.
+
+Events older than the watermark can be dropped. The TTL depends on watermark progress, so a quiet stream gives no wall-clock deadline.
 
 ## Explore with the tests
 
@@ -84,6 +86,6 @@ For this walkthrough, an unmatched order stays in memory until its product event
 mvn verify
 ```
 
-The tests cover retry exhaustion and service shutdown, both event arrival orders, several orders sharing one product, and an unmatched order. They also check that the streaming job performs zero point reads of the product map. [EventualJoinsTest.java](src/test/java/com/hz/patterns/eventualjoins/EventualJoinsTest.java) · [ProductJoinStateTest.java](src/test/java/com/hz/patterns/eventualjoins/ProductJoinStateTest.java)
+The tests cover retry exhaustion and service shutdown, both event arrival orders, several orders sharing one product, and an unmatched order. A test advances both input clocks and checks that a product update joins a fresh order after an older waiting order expires. They also check that the streaming job performs zero point reads of the product map. [EventualJoinsTest.java](src/test/java/com/hz/patterns/eventualjoins/EventualJoinsTest.java) · [ProductJoinStateTest.java](src/test/java/com/hz/patterns/eventualjoins/ProductJoinStateTest.java)
 
 [Map journal workflow](../map-journal-workflow/README.md) · [All examples](../../README.md#examples)

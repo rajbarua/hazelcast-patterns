@@ -1,6 +1,7 @@
 package com.hz.patterns.eventualjoins;
 
 import com.hazelcast.map.IMap;
+import com.hz.patterns.eventualjoins.ProductJoinState.ProductArrived;
 
 import java.io.Serializable;
 import java.util.HashSet;
@@ -21,7 +22,7 @@ final class ProductLookup implements AutoCloseable {
         }
     }
 
-    private final IMap<String, String> products;
+    private final IMap<String, ProductArrived> products;
     private final RetryPolicy policy;
     
     //will be used for retrying after a failed lookup. Controlled by RetryPolicy
@@ -32,7 +33,7 @@ final class ProductLookup implements AutoCloseable {
     private final Set<CompletableFuture<JoinResult>> pending = new HashSet<>();
     private boolean closed;
 
-    ProductLookup(IMap<String, String> products, RetryPolicy policy) {
+    ProductLookup(IMap<String, ProductArrived> products, RetryPolicy policy) {
         this.products = products;
         this.policy = policy;
     }
@@ -79,7 +80,7 @@ final class ProductLookup implements AutoCloseable {
      * Completes the current attempt to find the product.
      */
     private synchronized void finishAttempt(String productId, CompletableFuture<JoinResult> futureResult,
-                                            int attempt, long delayMillis, String product, Throwable failure) {
+                                            int attempt, long delayMillis, ProductArrived product, Throwable failure) {
         if (closed || futureResult.isDone()) {
             return;
         }
@@ -89,7 +90,7 @@ final class ProductLookup implements AutoCloseable {
             futureResult.completeExceptionally(failure);
         } else if (product != null || attempt == policy.maxAttempts()) {
             //either the product was found or we have exhausted the attempts, complete the future with the result.
-            futureResult.complete(new JoinResult(product, attempt));
+            futureResult.complete(new JoinResult(product == null ? null : product.productName(), attempt));
         } else {
             // The product was not found, but we can retry. Schedule the next attempt with an increased delay.
             // Double the delay up to the cap without overflowing a long.

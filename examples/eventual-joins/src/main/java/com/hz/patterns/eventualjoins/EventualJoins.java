@@ -5,6 +5,8 @@ import com.hazelcast.core.Hazelcast;
 import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.jet.Job;
 import com.hazelcast.map.IMap;
+import com.hz.patterns.eventualjoins.ProductJoinState.OrderArrived;
+import com.hz.patterns.eventualjoins.ProductJoinState.ProductArrived;
 import com.hz.patterns.eventualjoins.ProductLookup.RetryPolicy;
 
 import java.time.Duration;
@@ -20,8 +22,8 @@ public final class EventualJoins {
     public static void main(String[] args) throws InterruptedException {
         HazelcastInstance member = startMember();
         try {
-            IMap<String, String> orders = member.getMap(ORDERS);
-            IMap<String, String> products = member.getMap(PRODUCTS);
+            IMap<String, OrderArrived> orders = member.getMap(ORDERS);
+            IMap<String, ProductArrived> products = member.getMap(PRODUCTS);
             IMap<String, JoinResult> lookupJoinResults = member.getMap(RESULTS);
             IMap<String, JoinResult> streamJoinResults = member.getMap(STREAM_RESULTS);
             Job lookupJob = member.getJet().newJob(JoinPipelines.lookupWithRetry(new RetryPolicy(7, 100, 800)));
@@ -29,18 +31,18 @@ public final class EventualJoins {
                 Job streamJob = member.getJet().newJob(JoinPipelines.statefulStreamJoin());
                 try {
                     //just adding orders will make both jobs wait for the corresponding product.
-                    orders.put("order-1", "book");
+                    orders.put("order-1", new OrderArrived("book", "order-1"));
                     //Optional call. Prove that the lookup job retries at least once. This call returns after the first lookup attempt has been made.
                     await("first product lookup", () -> products.getLocalMapStats().getGetOperationCount() > 0);
                     //putting the product will allow both jobs to complete the join.
-                    products.put("book", "Notebook");
+                    products.put("book", new ProductArrived("book", "Notebook"));
                     printLookupJoinResult(lookupJoinResults, "order-1");
                     printStreamJoinResult(streamJoinResults, "order-1");
                     //add another order but don't add the product yet. The lookup job will retry until it exhausts its attempts.
-                    orders.put("order-2", "pen");
+                    orders.put("order-2", new OrderArrived("pen", "order-2"));
                     printLookupJoinResult(lookupJoinResults, "order-2");
                     // Deliver the product after the lookup job has exhausted its attempts.
-                    products.put("pen", "Fountain pen");
+                    products.put("pen", new ProductArrived("pen", "Fountain pen"));
                     printStreamJoinResult(streamJoinResults, "order-2");
                 } finally {
                     streamJob.cancel();
@@ -54,6 +56,10 @@ public final class EventualJoins {
     }
 
     static HazelcastInstance startMember() {
+        return Hazelcast.newHazelcastInstance(memberConfig());
+    }
+
+    static Config memberConfig() {
         Config config = new Config().setClusterName("eventual-joins-" + UUID.randomUUID());
         config.setProperty("hazelcast.phone.home.enabled", "false");
         config.getJetConfig().setEnabled(true).setCooperativeThreadCount(2);
@@ -64,7 +70,7 @@ public final class EventualJoins {
         network.getInterfaces().setEnabled(true).addInterface("127.0.0.1");
         network.getJoin().getAutoDetectionConfig().setEnabled(false);
         network.getJoin().getMulticastConfig().setEnabled(false);
-        return Hazelcast.newHazelcastInstance(config);
+        return config;
     }
 
     private static void printLookupJoinResult(IMap<String, JoinResult> results, String orderId) throws InterruptedException {

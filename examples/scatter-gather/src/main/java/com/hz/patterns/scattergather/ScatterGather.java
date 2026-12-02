@@ -24,6 +24,9 @@ public final class ScatterGather {
     static final String ORDERS = "orders";
     static final String ITEM_WORK = "item-work";
 
+    static final long GATHER_TTL_MILLIS = Duration.ofMinutes(10).toMillis();
+    static final long ALLOWED_LAG_MILLIS = Duration.ofSeconds(30).toMillis();
+
     record Order(List<LineItem> items, OrderResult result) implements Serializable {
         Order(List<LineItem> items) {
             this(items, null);
@@ -40,7 +43,11 @@ public final class ScatterGather {
         }
     }
 
-    record LineItem(String itemId, String product, int quantity) implements Serializable {}
+    record LineItem(String itemId, String product, int quantity, long submittedAtMillis) implements Serializable {
+        LineItem(String itemId, String product, int quantity) {
+            this(itemId, product, quantity, System.currentTimeMillis());
+        }
+    }
     record ItemKey(String orderId, String itemId) implements Serializable {}
     record ItemTask(LineItem item, int expectedCount) implements Serializable {}
     record ItemResult(ItemKey key, int expectedCount, LineStatus status) implements Serializable {}
@@ -109,12 +116,12 @@ public final class ScatterGather {
     static Pipeline gatherPipeline() {
         Pipeline pipeline = Pipeline.create();
         pipeline.readFrom(Sources.<ItemKey, ItemTask>mapJournal(ITEM_WORK, START_FROM_OLDEST))
-                .withoutTimestamps()
+                .withTimestamps(task -> task.getValue().item().submittedAtMillis(), ALLOWED_LAG_MILLIS)
                 .map(task -> new ItemResult(task.getKey(), task.getValue().expectedCount(),
                         task.getValue().item().quantity() > 0 ? ACCEPTED : REJECTED))
                 .groupingKey(result -> result.key().orderId())
                 // Emit on completion, then discard that order's accumulator.
-                .mapStateful(0, GatherState::new, GatherState::add,
+                .mapStateful(GATHER_TTL_MILLIS, GatherState::new, GatherState::add,
                         (state, orderId, result) -> state.isComplete(), null)
                 .writeTo(Sinks.<Map.Entry<String, OrderResult>, String, Order, Void>mapWithEntryProcessor(
                         ORDERS, Map.Entry::getKey, completed -> {
@@ -131,6 +138,10 @@ public final class ScatterGather {
     }
 
     static HazelcastInstance startMember() {
+        return Hazelcast.newHazelcastInstance(memberConfig());
+    }
+
+    static Config memberConfig() {
         Config config = new Config().setClusterName("scatter-gather-" + UUID.randomUUID());
         config.setProperty("hazelcast.phone.home.enabled", "false");
         config.getJetConfig().setEnabled(true).setCooperativeThreadCount(2);
@@ -141,7 +152,7 @@ public final class ScatterGather {
         network.getInterfaces().setEnabled(true).addInterface("127.0.0.1");
         network.getJoin().getAutoDetectionConfig().setEnabled(false);
         network.getJoin().getMulticastConfig().setEnabled(false);
-        return Hazelcast.newHazelcastInstance(config);
+        return config;
     }
 
     static <K, V> V awaitValue(IMap<K, V> map, K key, V expected) throws InterruptedException {

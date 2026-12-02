@@ -1,5 +1,6 @@
 package com.hz.patterns.scattergather;
 
+import com.hazelcast.core.Hazelcast;
 import com.hazelcast.core.HazelcastInstance;
 import com.hazelcast.map.IMap;
 import com.hz.patterns.scattergather.ScatterGather.ItemKey;
@@ -86,6 +87,40 @@ class ScatterGatherTest {
             awaitValue(work, new ItemKey(nextOrderId, "line-1"), new ItemTask(originalLine, 1));
 
             assertNull(work.get(firstTask));
+        } finally {
+            member.shutdown();
+        }
+    }
+
+    @Test
+    void expiredLineCannotHelpCompleteTheOrder() throws InterruptedException {
+        var config = ScatterGather.memberConfig().setProperty("hazelcast.partition.count", "1");
+        var member = Hazelcast.newHazelcastInstance(config);
+        try {
+            var work = member.<ItemKey, ItemTask>getMap(ITEM_WORK);
+            var orders = member.<String, Order>getMap(ORDERS);
+            long start = 1_000_000;
+            long later = start + ScatterGather.GATHER_TTL_MILLIS + ScatterGather.ALLOWED_LAG_MILLIS + 10_000;
+            var first = new LineItem("first", "book", 1, start);
+            var second = new LineItem("second", "pen", 1, later);
+            var pending = new Order(List.of(first, second));
+            orders.put("pending", pending);
+            var job = member.getJet().newJob(ScatterGather.gatherPipeline());
+            work.put(new ItemKey("pending", "first"), new ItemTask(first, 2));
+            work.put(new ItemKey("clock", "second"), new ItemTask(second, 1));
+            long deadline = System.nanoTime() + java.time.Duration.ofSeconds(20).toNanos();
+            while (job.getMetrics().filter("vertex", "map-stateful-keyed").get("lastForwardedWm").stream()
+                    .noneMatch(m -> m.value() > start + ScatterGather.GATHER_TTL_MILLIS)) {
+                assertTrue(System.nanoTime() < deadline, "Gather watermark did not pass expiry");
+                Thread.sleep(50);
+            }
+            work.put(new ItemKey("pending", "second"), new ItemTask(second, 2));
+            // A fresh copy of the first line now completes the order. Its changed outcome
+            // distinguishes it from the expired first line.
+            var replacement = new LineItem("first", "book", 0, later);
+            work.put(new ItemKey("pending", "first"), new ItemTask(replacement, 2));
+            var expected = new Order(pending.items(), new OrderResult(Map.of("first", REJECTED, "second", ACCEPTED)));
+            awaitValue(orders, "pending", expected);
         } finally {
             member.shutdown();
         }

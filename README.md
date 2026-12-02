@@ -16,7 +16,7 @@ For a suggested order, follow the [learning paths](docs/learning-paths.md). To f
 | [Map journal workflow](examples/map-journal-workflow/README.md) | Runnable |
 | [Scatter/gather](examples/scatter-gather/README.md) | Runnable |
 | [Eventual joins](examples/eventual-joins/README.md) | Runnable |
-| [Journal recovery](examples/journal-recovery/README.md) | Planned |
+| [Journal recovery](examples/journal-recovery/README.md) | Runnable |
 | [Durable deduplication (EE)](examples/durable-dedup-ee/README.md) | Planned |
 | [Async batched I/O](examples/async-batched-io/README.md) | Planned |
 | [Inter-job backpressure](examples/inter-job-backpressure/README.md) | Planned |
@@ -30,6 +30,10 @@ For a suggested order, follow the [learning paths](docs/learning-paths.md). To f
 | [Resilient order flow](compositions/resilient-order-flow/README.md) | Planned |
 
 Compositions combine several patterns in a larger, independently runnable example.
+
+## Related projects
+
+[Hazelcast Drools](https://github.com/rajbarua/hazelcast-drools) (publication pending) benchmarks order pricing with Drools on a single machine. It compares a Java worker pool with a Hazelcast Jet batch pipeline, each fetching customer tiers from PostgreSQL or a preloaded Hazelcast IMap.
 
 ## Open source and Enterprise Edition
 
