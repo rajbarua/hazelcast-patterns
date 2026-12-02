@@ -62,7 +62,7 @@ public final class EventualJoins {
     static Config memberConfig() {
         Config config = new Config().setClusterName("eventual-joins-" + UUID.randomUUID());
         config.setProperty("hazelcast.phone.home.enabled", "false");
-        config.getJetConfig().setEnabled(true).setCooperativeThreadCount(2);
+        config.getJetConfig().setEnabled(true);
         config.getMapConfig(ORDERS).getEventJournalConfig().setEnabled(true);
         config.getMapConfig(PRODUCTS).getEventJournalConfig().setEnabled(true);
 

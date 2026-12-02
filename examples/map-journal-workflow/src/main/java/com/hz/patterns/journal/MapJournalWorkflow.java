@@ -56,7 +56,7 @@ public final class MapJournalWorkflow {
     static HazelcastInstance startMember() {
         Config config = new Config().setClusterName("map-journal-workflow-" + UUID.randomUUID());
         config.setProperty("hazelcast.phone.home.enabled", "false");
-        config.getJetConfig().setEnabled(true).setCooperativeThreadCount(2);
+        config.getJetConfig().setEnabled(true);
         config.getMapConfig(ORDERS).getEventJournalConfig().setEnabled(true);
 
         // Keep discovery and traffic local to this embedded member.
